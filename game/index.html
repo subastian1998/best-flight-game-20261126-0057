@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Courier 3D — low-poly flight game</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2c3e6e; font-family: "Segoe UI", system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hidden { display: none !important; }
+
+  /* --- HUD panels: dark glass over the sky. --- */
+  .panel { position: fixed; z-index: 5; background: rgba(10, 18, 38, 0.72); color: #f4f0e4;
+    border: 1px solid rgba(244, 240, 228, 0.25); border-radius: 10px; padding: 10px 14px;
+    backdrop-filter: blur(3px); }
+  .panel .label { font-size: 11px; letter-spacing: 2px; color: #ffcf4d; text-transform: uppercase; }
+  .panel .value { font-size: 26px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  #hud-instruments { top: 14px; left: 14px; display: flex; gap: 18px; align-items: center; }
+  #hud-attitude { width: 64px; height: 64px; border-radius: 50%; border: 2px solid #f4f0e4;
+    overflow: hidden; position: relative; background: linear-gradient(#7fb2d9 50%, #6d8a4e 50%); flex: none; }
+  #hud-attitude.warn { border-color: #ff5a4d; }
+  #hud-horizon { position: absolute; left: -20%; top: 50%; width: 140%; height: 2px; background: #fff; }
+  #hud-horizon::after { content: ""; position: absolute; left: 50%; top: -5px; width: 10px; height: 10px;
+    margin-left: -5px; border-radius: 50%; background: #ffcf4d; }
+  #hud-mission-box { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #hud-mission { font-size: 18px; font-weight: 700; }
+  #hud-rings { font-size: 15px; color: #ffcf4d; }
+  #hud-score-box { top: 14px; right: 14px; text-align: right; }
+  #hud-levers { bottom: 14px; left: 14px; width: 240px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .bar-row .label { width: 34px; }
+  .bar { flex: 1; height: 12px; background: rgba(244, 240, 228, 0.2); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; background: #ffcf4d; transition: width 0.12s linear; }
+  #hud-fuel-fill { background: #58c96b; }
+  #hud-fuel-fill.low { background: #ff5a4d; }
+  .bar-row .num { width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+  #hud-flaps { color: #ffcf4d; font-size: 12px; letter-spacing: 1px; visibility: hidden; }
+  #hud-help { bottom: 14px; right: 14px; font-size: 12px; line-height: 1.6; color: #d8d2c0; text-align: right; }
+  #hud-help b { color: #f4f0e4; }
+  #hud-message { position: fixed; z-index: 6; top: 22%; left: 50%; transform: translateX(-50%);
+    font-size: 26px; font-weight: 700; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.7);
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; text-align: center; }
+  #hud-message.show { opacity: 1; }
+
+  /* --- Full-screen overlays. --- */
+  .screen { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; text-align: center;
+    background: linear-gradient(rgba(10, 18, 38, 0.45), rgba(10, 18, 38, 0.78)); color: #f4f0e4; padding: 20px; }
+  .screen h1 { margin: 0; font-size: 54px; letter-spacing: 3px; color: #ffcf4d; text-shadow: 0 3px 18px rgba(0,0,0,0.6); }
+  .screen h2 { margin: 0; font-size: 34px; color: #ffcf4d; }
+  .screen p { margin: 0; font-size: 17px; max-width: 560px; line-height: 1.55; color: #e8e2d2; }
+  .screen .big { font-size: 22px; font-weight: 700; color: #fff; }
+  #mission-list { display: flex; flex-direction: column; gap: 10px; width: min(520px, 92vw); }
+  .mission-btn { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer;
+    background: rgba(244, 240, 228, 0.1); border: 1px solid rgba(244, 240, 228, 0.4); border-radius: 10px;
+    color: #f4f0e4; padding: 12px 16px; font-size: 15px; }
+  .mission-btn:hover, .mission-btn.selected { background: rgba(255, 207, 77, 0.2); border-color: #ffcf4d; }
+  .mission-btn span { font-size: 13px; color: #d8d2c0; }
+  .btn { cursor: pointer; background: #ffcf4d; color: #1d2f5e; border: none; border-radius: 8px;
+    padding: 12px 26px; font-size: 16px; font-weight: 700; }
+  .btn:hover { background: #ffd94d; }
+  .btn.ghost { background: transparent; color: #f4f0e4; border: 1px solid rgba(244, 240, 228, 0.5); }
+  .keys { font-size: 13px; color: #c9c2ae; line-height: 1.8; }
+  .keys b { color: #f4f0e4; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Sky Courier 3D: fly the rings, then land on the runway"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud-instruments" class="panel">
+  <div id="hud-attitude"><div id="hud-horizon"></div></div>
+  <div><div class="label">Altitude</div><div class="value" id="hud-alt">0 m</div></div>
+  <div><div class="label">Speed</div><div class="value" id="hud-spd">0 km/h</div></div>
+  <div><div class="label">Heading</div><div class="value" id="hud-hdg">000°</div></div>
+</div>
+<div id="hud-mission-box" class="panel">
+  <div id="hud-mission">Ring Run</div>
+  <div id="hud-rings">0/6</div>
+</div>
+<div id="hud-score-box" class="panel">
+  <div class="label">Score</div>
+  <div class="value" id="hud-score">0</div>
+</div>
+<div id="hud-levers" class="panel">
+  <div class="bar-row"><span class="label">THR</span><div class="bar"><div id="hud-thr-fill"></div></div><span class="num" id="hud-thr-val">55%</span></div>
+  <div class="bar-row"><span class="label">FUEL</span><div class="bar"><div id="hud-fuel-fill"></div></div><span class="num" id="hud-fuel-val">100</span></div>
+  <div id="hud-flaps">FLAPS DOWN</div>
+</div>
+<div id="hud-help" class="panel">
+  <b>↑↓</b> pitch &nbsp; <b>←→</b> bank &amp; turn<br>
+  <b>W/S</b> throttle &nbsp; <b>Space</b> brake &nbsp; <b>F</b> flaps<br>
+  <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>M</b> sound
+</div>
+<div id="hud-message"></div>
+
+<div id="screen-title" class="screen">
+  <h1>SKY COURIER</h1>
+  <p>A low-poly dusk flight: fly the glowing rings, mind your fuel, and put the courier down gently on the runway.</p>
+  <div id="mission-list"></div>
+  <p class="keys">Click a mission or press <b>1</b>–<b>3</b> · <b>↑↓</b> pitch · <b>←→</b> bank &amp; turn · <b>W/S</b> throttle · <b>Space</b> brake · <b>F</b> flaps</p>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <h2>Paused</h2>
+  <p>Take a breath. The sky will wait.</p>
+  <button class="btn" id="btn-resume" type="button">Keep flying</button>
+  <button class="btn ghost" id="btn-title" type="button">Back to title</button>
+</div>
+
+<div id="screen-over" class="screen hidden">
+  <h2 id="over-title">Crashed</h2>
+  <p id="over-detail"></p>
+  <p class="big" id="over-score"></p>
+  <button class="btn" id="btn-again" type="button">Fly again (R)</button>
+</div>
+
+<div id="screen-done" class="screen hidden">
+  <h2 id="done-title">Mission complete</h2>
+  <p id="done-detail"></p>
+  <p class="big" id="done-score"></p>
+  <button class="btn" id="btn-next" type="button">Next mission (Enter)</button>
+</div>
+
+<script type="importmap">
+{"imports": {"three": "./vendor/three.min.js"}}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
